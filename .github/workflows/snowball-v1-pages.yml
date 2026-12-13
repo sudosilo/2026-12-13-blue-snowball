@@ -1,0 +1,59 @@
+name: snowball-v1 data and deploy
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '30 23 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: snowball-v1-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Fetch prices and dividends
+        run: node scripts/snowball-v1-fetch.mjs
+      - name: Commit data
+        run: |
+          git config user.name "snowball-bot"
+          git config user.email "snowball-bot@users.noreply.github.com"
+          git add data/snowball-v1-prices.json
+          if git diff --cached --quiet; then echo "no data change"; else
+            git commit -m "snowball-v1 nightly prices"
+            git pull --rebase origin main || true
+            git push origin HEAD:main || true
+          fi
+      - name: Build site
+        run: |
+          mkdir -p _site/data
+          cp snowball-v1.html _site/index.html
+          cp snowball-v1.html _site/snowball-v1.html
+          cp data/snowball-v1-prices.json _site/data/
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
